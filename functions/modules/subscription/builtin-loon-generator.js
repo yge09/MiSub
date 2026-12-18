@@ -338,7 +338,8 @@ skip-proxy = 127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10
 proxy-test-url = http://www.gstatic.com/generate_204
 resource-parser = https://raw.githubusercontent.com/sub-store-org/Sub-Store/master/scripts/sub-store-parser.js`);
 
-    const hostLines = [];
+    const loonDohBridge = String(options.loonDohBridge || '').trim();
+    const hostEntries = new Map();
     const subPolicies =
         options.subscriptionDnsPolicies?.reduce((acc, item) => {
             if (item && item.policy && typeof item.policy === 'object') {
@@ -354,9 +355,27 @@ resource-parser = https://raw.githubusercontent.com/sub-store-org/Sub-Store/mast
         if (!firstServer) continue;
         const loonDomain = String(pattern).replace(/^\+\./, '*.').trim();
         if (!loonDomain || loonDomain.includes(':')) continue;
-        hostLines.push(`${loonDomain} = server:${firstServer.trim()}`);
+        const trimmedServer = firstServer.trim();
+        // Loon 不支持 DoT (tls://)，若配置了 LOON_DOH_BRIDGE 则自动替换为自建 DoH 桥接地址
+        if (/^tls:\/\//i.test(trimmedServer)) {
+            if (loonDohBridge) {
+                hostEntries.set(loonDomain, loonDohBridge);
+            }
+        } else {
+            hostEntries.set(loonDomain, trimmedServer);
+        }
     }
-    if (hostLines.length > 0) {
+    if (
+        loonDohBridge &&
+        !hostEntries.has('*.chylink.xyz') &&
+        proxiesWithMetadata.some((p) => /(?:^|\.)chylink\.xyz$/i.test(p.server || ''))
+    ) {
+        hostEntries.set('*.chylink.xyz', loonDohBridge);
+    }
+    if (hostEntries.size > 0) {
+        const hostLines = Array.from(hostEntries.entries()).map(
+            ([domain, server]) => `${domain} = server:${server}`
+        );
         sections.push(`[Host]\n${hostLines.join('\n')}`);
     }
 

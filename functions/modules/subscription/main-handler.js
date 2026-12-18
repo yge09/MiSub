@@ -1305,6 +1305,10 @@ export async function handleMisubRequest(context) {
                         config.dnsMode ||
                         'clean',
                     isChinaClient,
+                    loonDohBridge:
+                        env?.LOON_DOH_BRIDGE ||
+                        url.searchParams.get('loon_doh') ||
+                        '',
                 };
                 const rendered = await ProcessorService.renderOutput({
                     targetFormat,
@@ -1489,6 +1493,10 @@ export async function handleMisubRequest(context) {
             config.dnsMode ||
             'clean',
         isChinaClient,
+        loonDohBridge:
+            env?.LOON_DOH_BRIDGE ||
+            url.searchParams.get('loon_doh') ||
+            '',
     };
 
     const managedConfigUrl = buildManagedConfigUrl(request.url);
