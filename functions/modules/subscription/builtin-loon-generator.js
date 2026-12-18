@@ -162,13 +162,12 @@ function clashProxyToLoonResult(proxy) {
             parts.push('transport=tcp');
         }
 
-        if (proxy.tls || proxy.security === 'reality') {
+        if (proxy.tls || proxy.security === 'reality' || proxy['reality-opts'] || proxy.realityOpts) {
             parts.push('over-tls=true');
             const realityOpts = proxy['reality-opts'] || proxy.realityOpts;
             if (realityOpts) {
-                parts.push('reality=true');
                 if (realityOpts['public-key'])
-                    parts.push(`public-key=${loonQuote(realityOpts['public-key'])}`);
+                    parts.push(`public-key="${String(realityOpts['public-key']).replace(/"/g, '\\"')}"`);
                 if (realityOpts['short-id'])
                     parts.push(`short-id=${loonQuote(realityOpts['short-id'])}`);
             }
@@ -221,10 +220,10 @@ function clashProxyToLoonResult(proxy) {
             parts.push(`client-id=${reserved}`);
         }
     } else if (type === 'anytls') {
-        parts.push(`${name} = anytls`);
+        parts.push(`${name} = AnyTLS`);
         parts.push(server);
         parts.push(String(port));
-        parts.push(loonQuote(proxy.password || ''));
+        parts.push(`"${String(proxy.password || '').replace(/"/g, '\\"')}"`);
         appendTlsParams(parts, proxy);
     } else if (type === 'snell') {
         parts.push(`${name} = snell`);
@@ -246,7 +245,7 @@ function clashProxyToLoonResult(proxy) {
     }
 
     // TCP Fast Open
-    if (proxy.tfo) {
+    if (proxy.tfo && type !== 'anytls') {
         // Loon 大部分节点使用 fast-open=true
         // 注意：Snell 在上面已经处理过 tfo= 了，这里避免冲突
         if (
@@ -276,9 +275,6 @@ function appendTlsParams(parts, proxy) {
     if (proxy.alpn) {
         const alpnStr = Array.isArray(proxy.alpn) ? proxy.alpn[0] : proxy.alpn;
         parts.push(`alpn=${loonQuote(alpnStr)}`);
-    }
-    if (proxy['client-fingerprint']) {
-        parts.push(`client-fingerprint=${loonQuote(proxy['client-fingerprint'])}`);
     }
 }
 
@@ -341,6 +337,28 @@ dns-server = system, 223.5.5.5, 119.29.29.29
 skip-proxy = 127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, localhost, *.local
 proxy-test-url = http://www.gstatic.com/generate_204
 resource-parser = https://raw.githubusercontent.com/sub-store-org/Sub-Store/master/scripts/sub-store-parser.js`);
+
+    const hostLines = [];
+    const subPolicies =
+        options.subscriptionDnsPolicies?.reduce((acc, item) => {
+            if (item && item.policy && typeof item.policy === 'object') {
+                Object.assign(acc, item.policy);
+            } else if (item && item.domains && item.nameservers) {
+                acc[item.domains] = item.nameservers;
+            }
+            return acc;
+        }, {}) || {};
+    for (const [pattern, nsList] of Object.entries(subPolicies)) {
+        const servers = Array.isArray(nsList) ? nsList : [nsList];
+        const firstServer = servers.find((s) => typeof s === 'string' && s.trim() && s.trim() !== 'system');
+        if (!firstServer) continue;
+        const loonDomain = String(pattern).replace(/^\+\./, '*.').trim();
+        if (!loonDomain || loonDomain.includes(':')) continue;
+        hostLines.push(`${loonDomain} = server:${firstServer.trim()}`);
+    }
+    if (hostLines.length > 0) {
+        sections.push(`[Host]\n${hostLines.join('\n')}`);
+    }
 
     sections.push(`[Proxy]\nDIRECT = direct\n${proxyLines.join('\n')}`);
 

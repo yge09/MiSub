@@ -214,7 +214,14 @@ export function resolveSafeDnsConfig(raw, options = {}) {
     };
     dns['proxy-server-nameserver'] = [...policy.domestic];
     if (Object.keys(subscriptionPolicies).length > 0) {
-        dns['proxy-server-nameserver-policy'] = { ...subscriptionPolicies };
+        const proxyPolicies = {};
+        for (const [pattern, servers] of Object.entries(subscriptionPolicies)) {
+            proxyPolicies[pattern] = servers;
+            if (pattern.startsWith('+.')) {
+                proxyPolicies[`*.${pattern.slice(2)}`] = servers;
+            }
+        }
+        dns['proxy-server-nameserver-policy'] = proxyPolicies;
     }
     dns['direct-nameserver'] = [...policy.domestic];
     dns.fallback =
