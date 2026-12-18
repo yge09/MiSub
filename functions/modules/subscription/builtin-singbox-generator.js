@@ -195,6 +195,7 @@ function buildOutbound(proxy) {
             enabled: true,
             server_name: proxy.sni || proxy.servername || server,
         };
+        if (proxy.alpn) outbound.tls.alpn = Array.isArray(proxy.alpn) ? proxy.alpn : [proxy.alpn];
     } else if (type === 'snell') {
         outbound.type = 'snell';
         outbound.server = server;
@@ -256,7 +257,7 @@ function buildOutbound(proxy) {
         outbound.tls.utls = { enabled: true, fingerprint: proxy['client-fingerprint'] };
     }
 
-    if (proxy.tfo) {
+    if (proxy.tfo && type !== 'anytls') {
         outbound.tcp_fast_open = true;
     }
 
@@ -370,6 +371,7 @@ export function generateBuiltinSingboxConfig(nodeList, options = {}) {
     const dnsConfig = buildSingboxDnsConfig(options.customDnsOverride || '', {
         mode: options.dnsMode,
         proxyGroup: DNS_PROXY_GROUP,
+        subscriptionDnsPolicies: options.subscriptionDnsPolicies || [],
     });
 
     // 国内 DNS 服务器 IP 直连（DNS 本身不再 detour 到 DIRECT，见 safe-dns.js），

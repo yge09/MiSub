@@ -286,8 +286,29 @@ function parseVlessUrl(url) {
         }
 
         // Fingerprint
-        if (params.get('fp')) {
-            proxy['client-fingerprint'] = params.get('fp');
+        const UTLS_FPS = new Set([
+            'chrome',
+            'firefox',
+            'safari',
+            'ios',
+            'android',
+            'edge',
+            '360',
+            'qq',
+            'random',
+            'randomized',
+            'none',
+        ]);
+        const rawFp =
+            params.get('fp') ||
+            params.get('client-fingerprint') ||
+            (params.get('fingerprint') && UTLS_FPS.has(params.get('fingerprint').toLowerCase())
+                ? params.get('fingerprint')
+                : '');
+        if (rawFp) {
+            proxy['client-fingerprint'] = rawFp;
+        } else if (proxy.tls || proxy['reality-opts']) {
+            proxy['client-fingerprint'] = 'chrome';
         }
 
         // Flow (XTLS)
@@ -398,8 +419,29 @@ function parseTrojanUrl(url) {
         }
 
         // Fingerprint
-        if (params.get('fp')) {
-            proxy['client-fingerprint'] = params.get('fp');
+        const UTLS_FPS = new Set([
+            'chrome',
+            'firefox',
+            'safari',
+            'ios',
+            'android',
+            'edge',
+            '360',
+            'qq',
+            'random',
+            'randomized',
+            'none',
+        ]);
+        const rawFp =
+            params.get('fp') ||
+            params.get('client-fingerprint') ||
+            (params.get('fingerprint') && UTLS_FPS.has(params.get('fingerprint').toLowerCase())
+                ? params.get('fingerprint')
+                : '');
+        if (rawFp) {
+            proxy['client-fingerprint'] = rawFp;
+        } else if (proxy.tls || proxy['reality-opts']) {
+            proxy['client-fingerprint'] = 'chrome';
         }
 
         // Skip cert verify
@@ -1229,13 +1271,35 @@ function parseAnytlsUrl(url) {
         }
 
         if (params.get('alpn')) proxy.alpn = params.get('alpn').split(',');
+        const UTLS_FPS = new Set([
+            'chrome',
+            'firefox',
+            'safari',
+            'ios',
+            'android',
+            'edge',
+            '360',
+            'qq',
+            'random',
+            'randomized',
+            'none',
+        ]);
+        const rawFp =
+            params.get('fp') ||
+            params.get('client-fingerprint') ||
+            (params.get('fingerprint') && UTLS_FPS.has(params.get('fingerprint').toLowerCase())
+                ? params.get('fingerprint')
+                : '');
+        proxy['client-fingerprint'] = rawFp || 'chrome';
         if (params.get('insecure') === '1' || params.get('allowInsecure') === '1')
             proxy['skip-cert-verify'] = true;
         const pinnedPeerCertSha256 =
             params.get('pinnedPeerCertSha256') ||
             params.get('pinned-peer-cert-sha256') ||
             params.get('peer-cert-sha256') ||
-            params.get('certSha256');
+            params.get('certSha256') ||
+            params.get('hpkp') ||
+            params.get('pinSHA256');
         if (pinnedPeerCertSha256) proxy.pinnedPeerCertSha256 = pinnedPeerCertSha256;
 
         proxy.udp = true;
@@ -1575,8 +1639,10 @@ export function urlsToClashProxies(urls, options = {}) {
             const proxy = urlToClashProxy(url);
             if (!proxy) return null;
 
-            // [URL 参数覆盖] 补全对 TFO/UDP/SCV 的映射
-            if (options.enableTfo !== undefined) proxy.tfo = options.enableTfo;
+            // [URL 参数覆盖] 补全对 TFO/UDP/SCV 的映射（AnyTLS 自动屏蔽 TFO 避免中转超时）
+            if (options.enableTfo !== undefined && (proxy.type || '').toLowerCase() !== 'anytls') {
+                proxy.tfo = options.enableTfo;
+            }
 
             if (options.enableUdp !== undefined) {
                 const type = (proxy.type || '').toLowerCase();

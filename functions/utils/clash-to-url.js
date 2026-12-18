@@ -364,6 +364,8 @@ export function convertClashProxyToUrl(proxy) {
                 const alpn = Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn;
                 params.push(`alpn=${encodeURIComponent(alpn)}`);
             }
+            const clientFp = proxy['client-fingerprint'] || proxy.fp;
+            if (clientFp) params.push(`fp=${encodeURIComponent(clientFp)}`);
             if (proxy['skip-cert-verify']) params.push('insecure=1');
             const pinnedPeerCertSha256 =
                 proxy.pinnedPeerCertSha256 ||

@@ -194,22 +194,28 @@ export function resolveSafeDnsConfig(raw, options = {}) {
     const foreign = policy.mode === DNS_MODES.POLLUTED ? policy.polluted : policy.foreign;
     const dns = clone(DEFAULT_DNS_CONFIG);
 
-    dns['default-nameserver'] = [...policy.domestic];
-    dns.nameserver = foreign.map((value) => withProxy(value, proxyGroup));
-    dns['nameserver-policy'] = {
-        'geosite:private': [...policy.domestic],
-        'geosite:cn': [...policy.domestic],
-        ...options.subscriptionDnsPolicies?.reduce((acc, item) => {
+    const subscriptionPolicies =
+        options.subscriptionDnsPolicies?.reduce((acc, item) => {
             if (item && item.policy && isObject(item.policy)) {
                 Object.assign(acc, item.policy);
             } else if (item && item.domains && item.nameservers) {
                 acc[item.domains] = item.nameservers;
             }
             return acc;
-        }, {}),
+        }, {}) || {};
+
+    dns['default-nameserver'] = [...policy.domestic];
+    dns.nameserver = foreign.map((value) => withProxy(value, proxyGroup));
+    dns['nameserver-policy'] = {
+        'geosite:private': [...policy.domestic],
+        'geosite:cn': [...policy.domestic],
+        ...subscriptionPolicies,
         'geosite:geolocation-!cn': foreign.map((value) => withProxy(value, proxyGroup)),
     };
     dns['proxy-server-nameserver'] = [...policy.domestic];
+    if (Object.keys(subscriptionPolicies).length > 0) {
+        dns['proxy-server-nameserver-policy'] = { ...subscriptionPolicies };
+    }
     dns['direct-nameserver'] = [...policy.domestic];
     dns.fallback =
         policy.mode === DNS_MODES.POLLUTED
@@ -279,10 +285,46 @@ export function buildSingboxDnsConfig(raw, options = {}) {
     const domesticTag = domesticServers[0]?.tag || 'dns-cn-1';
     const foreignTag = foreignServers[0]?.tag || 'dns-foreign-1';
 
+    const subDnsServers = [];
+    const subDnsRules = [];
+    const subPolicies =
+        options.subscriptionDnsPolicies?.reduce((acc, item) => {
+            if (item && item.policy && isObject(item.policy)) {
+                Object.assign(acc, item.policy);
+            } else if (item && item.domains && item.nameservers) {
+                acc[item.domains] = item.nameservers;
+            }
+            return acc;
+        }, {}) || {};
+
+    let subIdx = 1;
+    for (const [domainPattern, nsList] of Object.entries(subPolicies)) {
+        const servers = Array.isArray(nsList) ? nsList : [nsList];
+        const firstValid = servers.map(resolverHost).find(Boolean);
+        if (!firstValid || firstValid === 'system') continue;
+        const cleanDomain = String(domainPattern)
+            .replace(/^\+\./, '')
+            .replace(/^\*\./, '')
+            .trim();
+        if (!cleanDomain || cleanDomain.includes(':')) continue;
+        try {
+            const tag = `dns-sub-${subIdx++}`;
+            subDnsServers.push(parseSingboxResolver(firstValid, tag));
+            subDnsRules.push({
+                domain_suffix: [cleanDomain],
+                action: 'route',
+                server: tag,
+            });
+        } catch {
+            // ignore invalid resolver URL
+        }
+    }
+
     return {
         strategy: 'prefer_ipv4',
-        servers: [...domesticServers, ...foreignServers],
+        servers: [...domesticServers, ...subDnsServers, ...foreignServers],
         rules: [
+            ...subDnsRules,
             { rule_set: [SINGBOX_CN_RULE_SET], action: 'route', server: domesticTag },
             { domain_suffix: ['.cn', '.lan', '.local'], action: 'route', server: domesticTag },
         ],
