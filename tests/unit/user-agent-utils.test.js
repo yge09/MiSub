@@ -75,16 +75,22 @@ describe('User-Agent Utils', () => {
             expect(determineTargetFormat('Egern/1.0.73 (iPhone; iOS 17.0)', params)).toBe('egern');
             expect(determineTargetFormat('Quantumult X', params)).toBe('quanx');
             expect(determineTargetFormat('Loon/2.1', params)).toBe('loon');
-            expect(determineTargetFormat('Surge iOS/3379', params)).toBe('surge&ver=4');
-            expect(determineTargetFormat('Surge Mac/3102', params)).toBe('surge&ver=4');
-            expect(determineTargetFormat('Surge-Mac/5.10.0', params)).toBe('surge&ver=4');
+            expect(determineTargetFormat('Surge iOS/3379', params)).toBe('surge&ver=6');
+            expect(determineTargetFormat('Surge Mac/3102', params)).toBe('surge&ver=6');
+            expect(determineTargetFormat('Surge-Mac/5.10.0', params)).toBe('surge&ver=5');
+            expect(determineTargetFormat('Surge Mac/6.12.0', params)).toBe('surge&ver=6');
             expect(
                 determineTargetFormat(
                     'Surge/3102 CFNetwork/1568.200.51 Darwin/24.1.0 (x86_64)',
                     params
                 )
-            ).toBe('surge&ver=4');
+            ).toBe('surge&ver=6');
+            expect(determineTargetFormat('Surge/4.0', params)).toBe('surge&ver=4');
             expect(determineTargetFormat('Surge/3.0', params)).toBe('surge&ver=3');
+            expect(determineTargetFormat('Any', new URLSearchParams('?surge'))).toBe('surge&ver=6');
+            expect(determineTargetFormat('Any', new URLSearchParams('?surge&ver=4'))).toBe(
+                'surge&ver=4'
+            );
         });
 
         it('should default Shadowrocket adaptive subscription links to base64 unless explicitly overridden', () => {

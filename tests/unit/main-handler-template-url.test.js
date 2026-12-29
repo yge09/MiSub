@@ -208,6 +208,23 @@ describe('Main handler template url', () => {
         expect(externalUrl.searchParams.has('sbver')).toBe(false);
     });
 
+    it('should pass base64-encoded managed subscription URL as profile_data and ver=6 for external Surge conversion', () => {
+        const externalUrl = buildExternalSubconverterUrl({
+            backend: 'https://sud.urcc.cc',
+            targetFormat: 'surge&ver=6',
+            requestUrl: 'https://msub.urcc.cc/profiles/0b7eac59?surge&refresh=1',
+            searchParams: new URLSearchParams('?surge&refresh=1'),
+            subName: 'mac',
+        });
+
+        expect(externalUrl.searchParams.get('target')).toBe('surge');
+        expect(externalUrl.searchParams.get('ver')).toBe('6');
+        const profileData = externalUrl.searchParams.get('profile_data');
+        expect(Buffer.from(profileData, 'base64').toString('utf8')).toBe(
+            'https://msub.urcc.cc/profiles/0b7eac59?surge'
+        );
+    });
+
     it('should render remote Clash YAML profile templates locally in external mode', () => {
         expect(
             shouldRenderClashYamlProfileTemplateLocally({

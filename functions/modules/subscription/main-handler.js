@@ -429,6 +429,8 @@ export function buildExternalSubconverterUrl({
             'singbox',
             'sbver',
             'surge',
+            'ver',
+            'profile_data',
             'loon',
             'quanx',
             'egern',
@@ -446,6 +448,12 @@ export function buildExternalSubconverterUrl({
         dataSourceUrl.searchParams.set('base64', '');
         dataSourceUrl.searchParams.set('callback_token', 'external');
         externalUrl.searchParams.set('url', dataSourceUrl.toString());
+        // 透传原始 MiSub 订阅地址作为 subconverter 的 profile_data，
+        // 使 Surge / Surfboard 生成的 #!MANAGED-CONFIG 指向 MiSub 订阅链接而非后端 127.0.0.1:25500。
+        externalUrl.searchParams.set(
+            'profile_data',
+            base64EncodeUtf8(buildManagedConfigUrl(requestUrl))
+        );
     } else {
         const normalizedNodeList = String(nodeList || '').trim();
         if (normalizedNodeList) {

@@ -69,7 +69,7 @@ export function determineTargetFormat(userAgent, searchParams) {
         }
         if (normalizedTarget === 'surge') {
             const ver = searchParams.get('ver');
-            const safeVer = ver && /^\d+$/.test(ver) ? parseInt(ver, 10) : 4;
+            const safeVer = ver && /^\d+$/.test(ver) ? parseInt(ver, 10) : 6;
             return `surge&ver=${safeVer}`;
         }
         if (normalizedTarget.startsWith('surge&ver=')) {
@@ -82,23 +82,25 @@ export function determineTargetFormat(userAgent, searchParams) {
     const ua = (userAgent || '').toLowerCase();
 
     // --- Surge Specific Handling ---
-    // Extract version accurately (e.g., "Surge/4.0", "Surge Mac/3.0", "Surge-Mac/5.0", "Surge Mac/3102", "Surge iOS/3379")
+    // Extract version accurately (e.g., "Surge/4.0", "Surge Mac/3.0", "Surge-Mac/5.0", "Surge Mac/3102", "Surge iOS/3550")
     if (ua.includes('surge')) {
         const surgeMatch = ua.match(/surge(?:\s*-?\s*(?:mac|ios))?\/(\d+)/);
         if (surgeMatch) {
             const version = parseInt(surgeMatch[1], 10);
-            // Subconverter 与内置转换统一使用 ver=2, 3, 4。
-            // Surge 4/5/6 及带构建号的客户端（如 Surge Mac/3102、Surge iOS/3379）统一归一到 4；
-            // 旧版 Surge 2/3（含早期三位数构建号 368..905）映射为 2 或 3。
-            let normalizedVer = 4;
+            // 默认面向最新 Surge 6 (ver=6)；显式主版本号 2/3/4/5 或早期构建号保留对应兼容版本。
+            let normalizedVer = 6;
             if (version === 2) {
                 normalizedVer = 2;
-            } else if (version === 3 || (version >= 100 && version < 906)) {
+            } else if (version === 3 || (version >= 100 && version < 1419)) {
                 normalizedVer = 3;
+            } else if (version === 4 || (version >= 1419 && version < 2000)) {
+                normalizedVer = 4;
+            } else if (version === 5) {
+                normalizedVer = 5;
             }
             return `surge&ver=${normalizedVer}`;
         }
-        return 'surge&ver=4';
+        return 'surge&ver=6';
     }
 
     // Mapping array to ensure priority order
