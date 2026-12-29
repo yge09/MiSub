@@ -738,6 +738,7 @@ export function translateRuleLine(line, format, options = {}) {
 
         case 'surge':
         case 'loon':
+            if (type === 'MATCH' || type === 'FINAL') return null;
             return line;
 
         case 'quanx':

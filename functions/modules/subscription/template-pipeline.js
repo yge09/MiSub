@@ -3,6 +3,7 @@ import { applySmartModelOptimizations } from './template-processor.js';
 import { renderClashFromTemplateModel } from './template-renderers/render-clash.js';
 import { renderSingboxFromTemplateModel } from './template-renderers/render-singbox.js';
 import { renderSurgeFromTemplateModel } from './template-renderers/render-surge.js';
+import { sanitizeSurgeNodeName } from './builtin-surge-generator.js';
 import { renderLoonFromTemplateModel } from './template-renderers/render-loon.js';
 import { renderQuanxFromTemplateModel } from './template-renderers/render-quanx.js';
 import { renderEgernFromTemplateModel } from './template-renderers/render-egern.js';
@@ -70,9 +71,13 @@ export function renderSurgeFromIniTemplate(templateText, options = {}) {
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line && !line.startsWith('#'));
-    const proxies = Array.isArray(options.proxies)
-        ? options.proxies
-        : urlsToClashProxies(proxyUrls, options);
+    const proxies = (
+        Array.isArray(options.proxies)
+            ? options.proxies.map((proxy) => (proxy ? { ...proxy } : proxy))
+            : urlsToClashProxies(proxyUrls, options)
+    ).map((proxy) =>
+        proxy ? { ...proxy, name: sanitizeSurgeNodeName(proxy.name) } : proxy
+    );
     deduplicateNames(proxies);
 
     let model = parseIniTemplate(templateText, {

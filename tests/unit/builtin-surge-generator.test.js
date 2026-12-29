@@ -166,12 +166,40 @@ describe('Surge 内置生成器', () => {
     });
 
     describe('TUIC', () => {
-        it('应正确生成 TUIC 代理行', () => {
+        it('应正确生成 TUIC v4 (token) 代理行', () => {
             const tuic = 'tuic://token123@1.2.3.4:443?alpn=h3#TestTUIC';
             const result = generateBuiltinSurgeConfig(tuic);
             expect(result).toContain('TestTUIC = tuic');
             expect(result).toContain('token=token123');
             expect(result).toContain('alpn=h3');
+        });
+
+        it('应将带 uuid 与 password 的 TUIC v5 节点生成为 tuic-v5', () => {
+            const tuicV5 =
+                'tuic://0233d11c-15a4-47d3-ade3-48ffca0ce119:my_pass@1.2.3.4:443?alpn=h3&sni=example.com#TestTUICv5';
+            const result = generateBuiltinSurgeConfig(tuicV5);
+            expect(result).toContain(
+                'TestTUICv5 = tuic-v5, 1.2.3.4, 443, uuid=0233d11c-15a4-47d3-ade3-48ffca0ce119, password=my_pass, alpn=h3, sni=example.com'
+            );
+        });
+    });
+
+    describe('HTTP/HTTPS 与 Hysteria2 兼容性', () => {
+        it('无认证的 HTTPS 代理应生成 https 类型且不输出空占位参数', () => {
+            const httpsNode = 'https://1.2.3.4:8443?sni=proxy.example.com#PlainHTTPS';
+            const result = generateBuiltinSurgeConfig(httpsNode);
+            expect(result).toContain('PlainHTTPS = https, 1.2.3.4, 8443, sni=proxy.example.com');
+            expect(result).not.toContain(', ,');
+        });
+
+        it('Hysteria2 应规范化带宽数值与多段端口跳跃分隔符', () => {
+            const hy2 =
+                'hysteria2://pass@1.2.3.4:443?downmbps=200&mport=20000-30000,40000-50000&hop-interval=30#Hy2Hop';
+            const result = generateBuiltinSurgeConfig(hy2);
+            expect(result).toContain('download-bandwidth=200');
+            expect(result).not.toContain('200 Mbps');
+            expect(result).toContain('port-hopping=20000-30000;40000-50000');
+            expect(result).toContain('port-hopping-interval=30');
         });
     });
 
@@ -380,7 +408,15 @@ describe('Surge 内置生成器', () => {
             expect(result).toContain('DOMAIN-SUFFIX,cn,DIRECT');
             expect(result).toContain('GEOIP,CN,DIRECT');
             expect(result).toContain('FINAL,🚀 节点选择,dns-failed');
+            expect(result).not.toContain('\nMATCH,');
             expect(result).not.toContain('gh-proxy.org');
+
+            // 所有等级均不得输出 Clash 专属的 MATCH 规则或非法的 relay 策略组类型
+            for (const level of ['base', 'std', 'full', 'relay']) {
+                const levelOutput = generateBuiltinSurgeConfig(ss, { ruleLevel: level });
+                expect(levelOutput).not.toMatch(/^MATCH,/m);
+                expect(levelOutput).not.toMatch(/=\s*relay,/m);
+            }
 
             // 国内请求方的规则源走 gh-proxy.org 加速
             const mainlandResult = generateBuiltinSurgeConfig(ss, {

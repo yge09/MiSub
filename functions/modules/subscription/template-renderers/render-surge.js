@@ -1,283 +1,41 @@
 import { urlsToClashProxies } from '../../../utils/url-to-clash.js';
-import { clashProxyToSurgeResult } from '../builtin-surge-generator.js';
+import {
+    clashProxyToSurgeResult,
+    sanitizeSurgeNodeName,
+} from '../builtin-surge-generator.js';
+import { getUniqueName } from '../name-utils.js';
 import { normalizeUnifiedTemplateModel } from '../template-model.js';
 import { pinRemoteRuleUrl } from '../builtin-rules-provider.js';
 
-function buildProxyLine(proxy) {
-    const type = String(proxy.type || '').toLowerCase();
-    const name = proxy.name || 'Untitled';
-    const server = proxy.server;
-    const port = proxy.port;
-    if (!server || !port) return null;
-
-    if (type === 'trojan') {
-        const extras = [`password=${proxy.password || ''}`];
-        const sni = proxy.servername ?? proxy.sni;
-        if (sni !== undefined) extras.push(`sni=${sni}`);
-        if (proxy.network === 'ws') {
-            extras.push('ws=true');
-            const wsOpts = proxy['ws-opts'] || proxy.wsOpts;
-            if (wsOpts?.path) extras.push(`ws-path=${wsOpts.path}`);
-            if (wsOpts?.headers?.Host) extras.push(`ws-headers=Host:${wsOpts.headers.Host}`);
-        }
-        if (proxy['skip-cert-verify'] === true || proxy.skipCertVerify === true)
-            extras.push('skip-cert-verify=true');
-        return `${name} = trojan, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-    if (type === 'ss' || type === 'shadowsocks') {
-        const extras = [
-            `encrypt-method=${proxy.cipher || 'aes-128-gcm'}`,
-            `password=${proxy.password || ''}`,
-        ];
-        const plugin = proxy.plugin || '';
-        const opts = proxy['plugin-opts'] || proxy.pluginOpts || {};
-        if ((plugin === 'obfs-local' || plugin === 'obfs') && (opts.mode || proxy.obfs)) {
-            const obfsMode = opts.mode || proxy.obfs;
-            if (obfsMode) extras.push(`obfs=${obfsMode}`);
-            const obfsHost = opts.host || proxy['obfs-host'];
-            if (obfsHost) extras.push(`obfs-host=${obfsHost}`);
-            const obfsUri = opts.uri || proxy['obfs-uri'];
-            if (obfsUri) extras.push(`obfs-uri=${obfsUri}`);
-        } else if (plugin === 'v2ray-plugin' || opts.mode === 'websocket') {
-            extras.push('ws=true');
-            if (opts.path) extras.push(`ws-path=${opts.path}`);
-            if (opts.host) extras.push(`ws-headers=Host:${opts.host}`);
-            if (opts.tls || opts.mode === 'websocket-tls') extras.push('tls=true');
-        }
-        if (proxy.udp) extras.push('udp-relay=true');
-        return `${name} = ss, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-    if (type === 'vmess') {
-        const extras = [`username=${proxy.uuid || ''}`];
-        const network = proxy.network || '';
-
-        if (network === 'ws' || proxy['ws-opts']) {
-            extras.push('ws=true');
-            const wsOpts = proxy['ws-opts'] || proxy.wsOpts;
-            if (wsOpts?.path) extras.push(`ws-path=${wsOpts.path}`);
-            if (wsOpts?.headers?.Host) extras.push(`ws-headers=Host:${wsOpts.headers.Host}`);
-        } else if (network === 'grpc') {
-            extras.push('transport=grpc');
-            const grpcOpts = proxy['grpc-opts'] || proxy.grpcOpts;
-            if (grpcOpts?.['grpc-service-name'])
-                extras.push(`grpc-service-name=${grpcOpts['grpc-service-name']}`);
-        } else if (network === 'h2') {
-            extras.push('transport=h2');
-            const h2Opts = proxy['h2-opts'] || proxy.h2Opts;
-            if (h2Opts?.path) extras.push(`h2-path=${h2Opts.path}`);
-            if (h2Opts?.host) {
-                const host = Array.isArray(h2Opts.host) ? h2Opts.host[0] : h2Opts.host;
-                extras.push(`h2-host=${host}`);
-            }
-        }
-
-        if (proxy.alterId === 0 || proxy.alterId === undefined || proxy.alterId === null)
-            extras.push('vmess-aead=true');
-        const sni = proxy.servername ?? proxy.sni;
-        if (proxy.tls || sni !== undefined) extras.push('tls=true');
-        if (sni !== undefined) extras.push(`sni=${sni}`);
-        if (proxy['skip-cert-verify'] === true || proxy.skipCertVerify === true)
-            extras.push('skip-cert-verify=true');
-        return `${name} = vmess, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-    if (type === 'vless') {
-        return clashProxyToSurgeResult(proxy)?.proxyLine || null;
-    }
-    if (type === 'hysteria2' || type === 'hy2') {
-        const extras = [`password=${proxy.password || ''}`];
-        const sni = proxy.servername ?? proxy.sni;
-        if (sni !== undefined) extras.push(`sni=${sni}`);
-        // Surge 用 salamander-password 表达 Hysteria2 Salamander 混淆 (Mac 6.4.4+ / iOS 5.17.0+)
-        if (String(proxy.obfs || '').toLowerCase() === 'salamander' && proxy['obfs-password'])
-            extras.push('salamander-password=' + proxy['obfs-password']);
-        return `${name} = hysteria2, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-    if (type === 'tuic') {
-        const extras = [];
-        const sni = proxy.servername ?? proxy.sni;
-        if (sni !== undefined) extras.push(`sni=${sni}`);
-        if (proxy['congestion-control'])
-            extras.push(`congestion-control=${proxy['congestion-control']}`);
-        if (proxy['congestion-controller'])
-            extras.push(`congestion-control=${proxy['congestion-controller']}`);
-        if (proxy['udp-relay-mode'] === 'native') extras.push(`udp-relay=true`);
-        if (proxy.alpn) {
-            const alpn = Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn;
-            extras.push(`alpn=${alpn}`);
-        }
-        if (proxy.uuid) {
-            const token = proxy.password ? `${proxy.uuid}:${proxy.password}` : proxy.uuid;
-            extras.unshift(`token=${token}`);
-        } else if (proxy.password) {
-            extras.unshift(`token=${proxy.password}`);
-        }
-        if (proxy['skip-cert-verify'] === true || proxy.skipCertVerify === true)
-            extras.push('skip-cert-verify=true');
-        return `${name} = tuic, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-    // if (type === 'wireguard') {
-    //     const extras = [];
-    //     if (proxy['private-key']) extras.push(`private-key=${proxy['private-key']}`);
-    //     if (proxy['public-key']) extras.push(`peer-public-key=${proxy['public-key']}`);
-    //     if (proxy.reserved) {
-    //         const reserved = Array.isArray(proxy.reserved) ? proxy.reserved.join('/') : proxy.reserved;
-    //         extras.push(`client-id=${reserved}`);
-    //     }
-    //     return `${name} = wireguard, ${server}, ${port}${extras.length ? `, ${extras.join(', ')}` : ''}`;
-    // }
-    if (type === 'wireguard') {
-        if (!proxy['private-key'] || !proxy['public-key'] || (!proxy.ip && !proxy.ipv6)) {
-            return null;
-        }
-
-        const sectionName = getWireGuardSectionName(name);
-        return `${name} = wireguard, section-name=${sectionName}`;
-    }
-    if (type === 'http' || type === 'https' || type === 'socks5') {
-        const extras = [];
-        if (proxy.username) extras.push(`username=${proxy.username}`);
-        if (proxy.password) extras.push(`password=${proxy.password}`);
-        if (type === 'https') extras.push('tls=true');
-        return `${name} = ${type === 'socks5' ? 'socks5' : 'http'}, ${server}, ${port}${extras.length ? `, ${extras.join(', ')}` : ''}`;
-    }
-    if (type === 'anytls') {
-        const extras = [`password=${proxy.password || ''}`];
-        const sni = proxy.servername ?? proxy.sni;
-        if (sni !== undefined) extras.push(`sni=${sni}`);
-        if (proxy.alpn) {
-            const alpn = Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn;
-            extras.push(`alpn=${alpn}`);
-        }
-        if (proxy['skip-cert-verify'] === true) extras.push('skip-cert-verify=true');
-        return `${name} = anytls, ${server}, ${port}, ${extras.join(', ')}`;
-    }
-
-    return null;
-}
-
-// builtin-surge-generator.js implement
-function getWireGuardSectionName(name) {
-    const safeName = String(name || 'WireGuard').replace(/[^a-zA-Z0-9_\u4e00-\u9fa5-]/g, '_');
-
-    return `WG_${safeName}`;
-}
-function buildWireGuardSection(proxy) {
-    if (!proxy || String(proxy.type || '').toLowerCase() !== 'wireguard') {
-        return null;
-    }
-
-    if (
-        !proxy.server ||
-        !proxy.port ||
-        !proxy['private-key'] ||
-        !proxy['public-key'] ||
-        (!proxy.ip && !proxy.ipv6)
-    ) {
-        return null;
-    }
-
-    const name = proxy.name || 'Untitled';
-    const sectionName = getWireGuardSectionName(name);
-
-    const lines = [`[WireGuard ${sectionName}]`, `private-key = ${proxy['private-key']}`];
-
-    // IPv4
-    if (proxy.ip) {
-        const ipv4 = Array.isArray(proxy.ip)
-            ? proxy.ip.find((ip) => !String(ip).includes(':'))
-            : proxy.ip;
-
-        if (ipv4) {
-            lines.push(`self-ip = ${ipv4}`);
-        }
-    }
-
-    // IPv6
-    if (proxy.ipv6) {
-        const ipv6 = Array.isArray(proxy.ipv6) ? proxy.ipv6.find(Boolean) : proxy.ipv6;
-
-        if (ipv6) {
-            lines.push(`self-ip-v6 = ${ipv6}`);
-        }
-    }
-
-    // DNS：有就输出，没有则不主动添加
-    if (proxy.dns) {
-        const dns = Array.isArray(proxy.dns) ? proxy.dns.join(', ') : proxy.dns;
-
-        if (dns) {
-            lines.push(`dns-server = ${dns}`);
-        }
-    }
-
-    // MTU
-    if (proxy.mtu) {
-        lines.push(`mtu = ${proxy.mtu}`);
-    }
-
-    // Peer
-    const peerParts = [];
-
-    peerParts.push(`public-key = ${proxy['public-key']}`);
-
-    let allowedIps;
-
-    if (proxy['allowed-ips']) {
-        allowedIps = Array.isArray(proxy['allowed-ips'])
-            ? proxy['allowed-ips'].join(', ')
-            : proxy['allowed-ips'];
-    } else {
-        // 没有显式 allowed-ips 时，根据是否有 IPv6 自动生成
-        allowedIps = proxy.ipv6 ? '0.0.0.0/0, ::/0' : '0.0.0.0/0';
-    }
-
-    if (allowedIps.includes(',')) {
-        peerParts.push(`allowed-ips = "${allowedIps}"`);
-    } else {
-        peerParts.push(`allowed-ips = ${allowedIps}`);
-    }
-
-    // IPv6 endpoint 需要加 []
-    const server = String(proxy.server);
-    const endpointHost = server.includes(':') && !server.startsWith('[') ? `[${server}]` : server;
-
-    peerParts.push(`endpoint = ${endpointHost}:${proxy.port}`);
-
-    // 可选 PSK
-    if (proxy['preshared-key']) {
-        peerParts.push(`preshared-key = ${proxy['preshared-key']}`);
-    }
-
-    // 可选 keepalive
-    if (proxy['persistent-keepalive']) {
-        peerParts.push(`keepalive = ${proxy['persistent-keepalive']}`);
-    }
-
-    // Cloudflare WARP reserved → Surge client-id
-    if (proxy.reserved) {
-        const clientId = Array.isArray(proxy.reserved) ? proxy.reserved.join('/') : proxy.reserved;
-
-        peerParts.push(`client-id = ${clientId}`);
-    }
-
-    lines.push(`peer = (${peerParts.join(', ')})`);
-
-    return lines.join('\n');
+function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function buildProxyGroupLine(group) {
-    const type = String(group.type || 'select').toLowerCase();
+    const rawType = String(group.type || 'select').toLowerCase();
+    let type = ['url-test', 'fallback', 'load-balance'].includes(rawType) ? rawType : 'select';
     const rawMembers = Array.isArray(group.members) ? group.members.filter(Boolean) : [];
-    const members = (
-        ['url-test', 'fallback', 'load-balance'].includes(type)
-            ? rawMembers.filter(
-                  (member) =>
-                      !['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'].includes(
-                          String(member).toUpperCase()
-                      )
-              )
-            : rawMembers
-    ).join(', ');
+
+    let memberList = rawMembers;
+    if (['url-test', 'fallback', 'load-balance'].includes(type)) {
+        const nonBuiltinMembers = rawMembers.filter(
+            (member) =>
+                !['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'].includes(
+                    String(member).toUpperCase()
+                )
+        );
+        if (nonBuiltinMembers.length > 0) {
+            memberList = nonBuiltinMembers;
+        } else {
+            // Surge 的测速/负载均衡组不允许为空或仅含 REJECT/DIRECT，降级为 select 避免整份配置解析失败
+            type = 'select';
+            memberList = rawMembers.length > 0 ? rawMembers : ['DIRECT'];
+        }
+    } else if (memberList.length === 0) {
+        memberList = ['DIRECT'];
+    }
+
+    const members = memberList.join(', ');
     // ACL4SSR regex filters are expanded to concrete group.members before rendering.
     // Surge policy-path accepts an external file/URL, not a node-name regex.
     const filter =
@@ -316,29 +74,70 @@ export function renderSurgeFromTemplateModel(model, options = {}) {
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line && !line.startsWith('#'));
-    const proxies =
+    const rawProxies =
         Array.isArray(normalizedModel.proxies) && normalizedModel.proxies.length > 0
             ? normalizedModel.proxies
-            : urlsToClashProxies(proxyUrls);
+            : urlsToClashProxies(proxyUrls, options);
 
-    // const proxyLines = proxies.map(buildProxyLine).filter(Boolean);
-    const proxyLines = proxies.map(buildProxyLine).filter(Boolean);
+    const usedNames = new Map();
+    const proxyLines = [];
+    const wireguardSections = [];
 
-    const wireguardSections = proxies
-        .filter((proxy) => String(proxy.type || '').toLowerCase() === 'wireguard')
-        .map(buildWireGuardSection)
-        .filter(Boolean);
+    for (const rawProxy of rawProxies) {
+        if (!rawProxy) continue;
+        const baseName = sanitizeSurgeNodeName(rawProxy.name);
+        const uniqueName = getUniqueName(baseName, usedNames);
+        const proxy = uniqueName === rawProxy.name ? rawProxy : { ...rawProxy, name: uniqueName };
+        const result = clashProxyToSurgeResult(proxy);
+        if (!result) continue;
+
+        let { proxyLine, wireguardSection } = result;
+        if (uniqueName !== baseName) {
+            proxyLine = proxyLine.replace(`${baseName} = `, `${uniqueName} = `);
+            if (wireguardSection) {
+                wireguardSection = wireguardSection.replace(
+                    new RegExp(
+                        `WG_${escapeRegExp(baseName.replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '_'))}`,
+                        'g'
+                    ),
+                    `WG_${uniqueName.replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '_')}`
+                );
+            }
+        }
+        proxyLines.push(proxyLine);
+        if (wireguardSection) {
+            wireguardSections.push(wireguardSection);
+        }
+    }
 
     const wireguardBlock = wireguardSections.join('\n\n');
     const groupLines = normalizedModel.groups
         .filter((group) => Array.isArray(group.members) && group.members.length > 0)
         .map(buildProxyGroupLine)
         .filter(Boolean);
-    const ruleLines = normalizedModel.rules
+
+    const rawRuleLines = normalizedModel.rules
         .map((rule) => buildRuleLine(rule, { isChinaClient: options.isChinaClient }))
         .filter(Boolean);
+    const nonFinalRules = rawRuleLines.filter((line) => !/^FINAL,/i.test(line));
+    const finalRules = rawRuleLines.filter((line) => /^FINAL,/i.test(line));
+    // Surge 要求 FINAL 必须是 [Rule] 的最后一条且只能有一条
+    const ruleLines =
+        finalRules.length > 0
+            ? [...nonFinalRules, finalRules[0]]
+            : groupLines.length > 0
+              ? [...nonFinalRules, 'FINAL,DIRECT']
+              : nonFinalRules;
+
+    const managedConfigUrl =
+        options.managedConfigUrl || normalizedModel.settings?.managedConfigUrl || '';
+    const interval = options.interval || normalizedModel.settings?.interval || 86400;
+    const managedHeader = managedConfigUrl
+        ? [`#!MANAGED-CONFIG ${managedConfigUrl} interval=${interval} strict=false`, '']
+        : [];
 
     return [
+        ...managedHeader,
         '[General]',
         'loglevel = notify',
         'dns-server = 223.5.5.5, 119.29.29.29',
@@ -352,6 +151,7 @@ export function renderSurgeFromTemplateModel(model, options = {}) {
         'test-timeout = 5',
         '',
         '[Proxy]',
+        'DIRECT = direct',
         ...proxyLines,
         '',
         ...(wireguardBlock ? [wireguardBlock, ''] : []),

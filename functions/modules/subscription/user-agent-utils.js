@@ -82,19 +82,23 @@ export function determineTargetFormat(userAgent, searchParams) {
     const ua = (userAgent || '').toLowerCase();
 
     // --- Surge Specific Handling ---
-    // Extract version accurately (e.g., "Surge/4.0", "Surge Mac/3.0", "Surge-Mac/5.0")
+    // Extract version accurately (e.g., "Surge/4.0", "Surge Mac/3.0", "Surge-Mac/5.0", "Surge Mac/3102", "Surge iOS/3379")
     if (ua.includes('surge')) {
-        const surgeMatch = ua.match(/surge(?:\s*-?\s*mac)?\/(\d+)/);
+        const surgeMatch = ua.match(/surge(?:\s*-?\s*(?:mac|ios))?\/(\d+)/);
         if (surgeMatch) {
             const version = parseInt(surgeMatch[1], 10);
-            // Subconverter primarily supports &ver=2, 3, 4. For versions >= 4, use 4.
-            // iOS Surge特别处理：优先使用最新兼容版本
-            const iosSurgeVer =
-                ua.includes('surge/') && !ua.includes('mac') ? 4 : Math.max(2, version);
-            return `surge&ver=${iosSurgeVer}`;
+            // Subconverter 与内置转换统一使用 ver=2, 3, 4。
+            // Surge 4/5/6 及带构建号的客户端（如 Surge Mac/3102、Surge iOS/3379）统一归一到 4；
+            // 旧版 Surge 2/3（含早期三位数构建号 368..905）映射为 2 或 3。
+            let normalizedVer = 4;
+            if (version === 2) {
+                normalizedVer = 2;
+            } else if (version === 3 || (version >= 100 && version < 906)) {
+                normalizedVer = 3;
+            }
+            return `surge&ver=${normalizedVer}`;
         }
-        // 默认iOS Surge使用版本4
-        return ua.includes('surge/') && !ua.includes('mac') ? 'surge&ver=4' : 'surge&ver=4';
+        return 'surge&ver=4';
     }
 
     // Mapping array to ensure priority order

@@ -273,7 +273,13 @@ export class ProcessorService {
                     singboxLegacy: builtinOptions.singboxLegacy === true,
                 };
 
-                switch (targetFormat) {
+                const normalizedTemplateTarget =
+                    typeof targetFormat === 'string' &&
+                    targetFormat.toLowerCase().startsWith('surge')
+                        ? 'surge'
+                        : targetFormat;
+
+                switch (normalizedTemplateTarget) {
                     case 'clash':
                         finalContent = renderClashFromIniTemplate(templateText, renderParams);
                         contentType = 'application/x-yaml; charset=utf-8';
@@ -284,7 +290,6 @@ export class ProcessorService {
                         contentType = 'application/json; charset=utf-8';
                         break;
                     case 'surge':
-                    case 'surge&ver=4':
                         finalContent = renderSurgeFromIniTemplate(templateText, renderParams);
                         break;
                     case 'loon':

@@ -664,7 +664,10 @@ export async function handleMisubRequest(context) {
     const urlUdp = url.searchParams.get('udp'); // true/false
     const urlTfo = url.searchParams.get('tfo'); // true/false
     const urlScv = url.searchParams.get('scv'); // true/false (skip-cert-verify)
-    const urlList = url.searchParams.get('list') === 'true';
+    const rawListParam = url.searchParams.get('list');
+    const urlList =
+        url.searchParams.has('list') &&
+        !['false', '0'].includes(String(rawListParam || '').trim().toLowerCase());
 
     const isBrowser = isBrowserAgent(userAgentHeader);
 

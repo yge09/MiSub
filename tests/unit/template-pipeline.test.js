@@ -627,7 +627,7 @@ custom_proxy_group=TestGroup`,
         );
     });
 
-    it('should render Surge tuic syntax for sample nodes', () => {
+    it('should render Surge tuic-v5 syntax for sample nodes with uuid and password', () => {
         const surgeRendered = renderSurgeFromIniTemplate(
             `
 [Proxy]
@@ -640,7 +640,38 @@ custom_proxy_group=TestGroup`,
         );
 
         expect(surgeRendered).toContain(
-            'TUIC-Surge = tuic, 5.45.102.158, 39689, token=a276f4e4-08b4-4a03-bfe8-f36ef17ad133:a276f4e4-08b4-4a03-bfe8-f36ef17ad133, sni=www.bing.com, congestion-control=bbr, udp-relay=true, alpn=h3, skip-cert-verify=true'
+            'TUIC-Surge = tuic-v5, 5.45.102.158, 39689, uuid=a276f4e4-08b4-4a03-bfe8-f36ef17ad133, password=a276f4e4-08b4-4a03-bfe8-f36ef17ad133, alpn=h3, sni=www.bing.com, skip-cert-verify=true'
+        );
+        expect(surgeRendered).not.toContain('congestion-control=');
+        expect(surgeRendered).not.toContain('udp-relay=');
+    });
+
+    it('should include #!MANAGED-CONFIG header and keep FINAL last in Surge template output', () => {
+        const builtinTemplate = getBuiltinTemplate('clash_misub_minimal');
+        const surgeRendered = renderSurgeFromIniTemplate(builtinTemplate.content, {
+            nodeList: 'trojan://password@1.2.3.4:443#US,CA=01',
+            targetFormat: 'surge&ver=4',
+            ruleLevel: 'std',
+            managedConfigUrl: 'https://misub.example/profiles/demo?surge',
+            interval: 43200,
+        });
+
+        const lines = surgeRendered.trim().split('\n');
+        expect(lines[0]).toBe(
+            '#!MANAGED-CONFIG https://misub.example/profiles/demo?surge interval=43200 strict=false'
+        );
+        // 含逗号和等号的节点名在 [Proxy] 与 [Proxy Group] 中同步清洗
+        expect(surgeRendered).toContain('US CA-01 = trojan, 1.2.3.4, 443, password=password');
+        expect(surgeRendered).not.toContain('US,CA=01');
+        // AI 注入规则必须位于 FINAL 之前，且 FINAL 必须是 [Rule] 的最后一行
+        const ruleSectionLines = surgeRendered
+            .split('[Rule]\n')[1]
+            .trim()
+            .split('\n')
+            .filter((line) => line && !line.startsWith('#'));
+        expect(ruleSectionLines.at(-1)).toMatch(/^FINAL,/);
+        expect(ruleSectionLines.slice(0, -1).some((line) => /^FINAL,|^MATCH,/i.test(line))).toBe(
+            false
         );
     });
 

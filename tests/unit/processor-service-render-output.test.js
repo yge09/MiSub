@@ -390,4 +390,31 @@ rules:
         expect(result.content).toContain('[general]');
         expect(result.content).toContain('[dns]');
     });
+
+    it('preserves #!MANAGED-CONFIG header and valid FINAL rule order for Surge template output across Surge versions', async () => {
+        for (const targetFormat of ['surge&ver=4', 'surge&ver=5', 'surge']) {
+            const result = await ProcessorService.renderOutput({
+                targetFormat,
+                combinedNodeList: NODE_LIST,
+                subName: 'Surge Demo',
+                config: { UpdateInterval: 86400 },
+                builtinOptions: { ruleLevel: 'std', skipCertVerify: false, enableUdp: true },
+                templateSource: { kind: 'builtin', value: 'clash_misub_minimal' },
+                managedConfigUrl: 'https://example.com/profiles/surge-demo',
+                storageAdapter,
+            });
+
+            const firstLine = result.content.split('\n')[0];
+            expect(firstLine).toBe(
+                '#!MANAGED-CONFIG https://example.com/profiles/surge-demo interval=86400 strict=false'
+            );
+            expect(result.content).not.toMatch(/^MATCH,/m);
+            const ruleLines = result.content
+                .split('[Rule]\n')[1]
+                .trim()
+                .split('\n')
+                .filter(Boolean);
+            expect(ruleLines.at(-1)).toBe('FINAL,🐟 漏网之鱼');
+        }
+    });
 });

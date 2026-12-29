@@ -324,8 +324,27 @@ function ensureAiPolicy(model) {
             if (!existingRules.has(key)) aiRules.push(rule);
         })
     );
-    // 保留模板作者已有的精确规则优先级；新服务规则只补缺失项。
-    model.rules = [...model.rules, ...aiRules];
+    // 保留模板作者已有的精确规则优先级，但必须插入在国内直连兜底和 FINAL/MATCH 之前，
+    // 否则在 Clash/Loon/QuanX 中会被兜底规则提前吞掉，在 Surge 中更会因规则出现在 FINAL 之后直接解析报错。
+    const tailInsertIndex = model.rules.findIndex((rule) => {
+        const type = String(rule.type || '').toUpperCase();
+        const value = String(rule.value || '');
+        return (
+            type === 'FINAL' ||
+            type === 'MATCH' ||
+            (type === 'GEOIP' && value.toUpperCase() === 'CN') ||
+            (type === 'RULE-SET' && /ChinaDomain|ChinaIp/i.test(value))
+        );
+    });
+    if (tailInsertIndex === -1) {
+        model.rules = [...model.rules, ...aiRules];
+    } else {
+        model.rules = [
+            ...model.rules.slice(0, tailInsertIndex),
+            ...aiRules,
+            ...model.rules.slice(tailInsertIndex),
+        ];
+    }
 }
 
 /**
